@@ -346,7 +346,6 @@ Item {
         var parts = []
         for (var i = 0; i < maskParts.count; i++) parts.push(maskParts.objectAt(i))
         surface.maskRegions = parts
-        console.log("MASKDBG", surface.screen ? surface.screen.name : "?", "cards", surface.cards.length, "regions", parts.length)
       }
 
       mask: Region { regions: surface.maskRegions }
