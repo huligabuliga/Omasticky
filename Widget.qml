@@ -13,7 +13,9 @@ Panel {
   // The bar host doesn't inject plugin services into widgets, but it does get
   // handed the shell root, which owns them.
   readonly property var notes: bar && bar.shell && bar.shell.serviceFor
-    ? bar.shell.serviceFor("io.github.huligabuliga.omasticky")
+    // moduleName, not a literal: after `omarchy plugin clone` the bar
+    // injects the clone's id and a hardcoded one resolves to nothing.
+    ? bar.shell.serviceFor(root.moduleName)
     : null
 
   readonly property bool boardHidden: notes ? notes.hidden : false

@@ -35,12 +35,18 @@ Item {
   // Notes are mutated in place inside this map; `noteIds` is the only
   // reactive handle. That way a keystroke never makes Variants tear a
   // window down and take the cursor with it.
-  property var notes: ({})
+  property var notes: Object.create(null)
   property var noteIds: []
   property bool loaded: false
   property int seq: 0
 
-  function noteData(id) { return root.notes[String(id)] || null }
+  // hasOwnProperty, not a bare lookup: note ids come from a hand-editable
+  // JSON file, and `constructor` or `__proto__` would otherwise resolve
+  // through the prototype chain.
+  function noteData(id) {
+    var key = String(id)
+    return Object.prototype.hasOwnProperty.call(root.notes, key) ? root.notes[key] : null
+  }
 
   function ink(paper) {
     var c = Qt.color(paper)
@@ -110,7 +116,7 @@ Item {
 
   function removeNote(id) {
     var key = String(id)
-    if (!root.notes[key]) return
+    if (!root.noteData(key)) return
     delete root.notes[key]
     root.noteIds = root.noteIds.filter(function (n) { return n !== key })
     // An empty desktop has no affordance left to make the next note, so the
@@ -137,12 +143,12 @@ Item {
     if (parsed && parsed.hidden === true) root.hidden = true
 
     var list = (parsed && Array.isArray(parsed.notes)) ? parsed.notes : []
-    var map = ({})
+    var map = Object.create(null)
     var ids = []
     for (var i = 0; i < list.length; i++) {
       var n = list[i] || {}
       var id = String(n.id || ("n" + (i + 1)))
-      if (map[id]) continue
+      if (Object.prototype.hasOwnProperty.call(map, id)) continue
       map[id] = {
         id: id,
         text: String(n.text || ""),
@@ -156,6 +162,14 @@ Item {
       ids.push(id)
       var num = parseInt(id.replace(/^n/, ""), 10)
       if (isFinite(num) && num > root.seq) root.seq = num
+    }
+    // Anything created between construction and this async read has to
+    // survive: the bar widget's New is reachable before the file lands.
+    for (var e = 0; e < root.noteIds.length; e++) {
+      var pending = root.noteIds[e]
+      if (Object.prototype.hasOwnProperty.call(map, pending)) continue
+      map[pending] = root.notes[pending]
+      ids.push(pending)
     }
     root.notes = map
     root.noteIds = ids
@@ -183,6 +197,10 @@ Item {
     onTriggered: root.flush()
   }
 
+  // The debounce leaves up to 400ms of edits in memory only. Losing them to an
+  // ordinary shell restart is not acceptable, so commit on the way out.
+  Component.onDestruction: root.flush()
+
   FileView {
     id: storeFile
     path: root.storePath
@@ -192,6 +210,18 @@ Item {
     onLoaded: root.load(text())
     // First run: no file yet. Without this the store is never created.
     onLoadFailed: root.load("")
+    // Silence on a failed write means a whole session of notes vanishes at
+    // restart with nothing anywhere to explain it.
+    onSaveFailed: function (error) {
+      console.warn("omasticky: could not write " + root.storePath + ": " + error)
+    }
+  }
+
+  // FileView cannot create the directory, and on a fresh install nothing has
+  // written to ~/.local/state/omarchy yet.
+  Process {
+    command: ["mkdir", "-p", Quickshell.env("HOME") + "/.local/state/omarchy"]
+    running: true
   }
 
   Component.onCompleted: Qt.callLater(function () { storeFile.reload() })
@@ -397,13 +427,12 @@ Item {
             // surface never moves, so this is exact on every event.
             property real ox: 0
             property real oy: 0
-            onPressed: function (m) { ox = m.x; oy = m.y }
+            onPressed: function (m) { ox = m.x; oy = m.y; win.trackPointer(m.x, m.y) }
             onPositionChanged: function (m) {
               if (!pressed) return
               // Read the pointer before moving the card — afterwards m.x is
               // measured against the new position.
-              win.pointerGx = (win.screen ? win.screen.x : 0) + win.nx + m.x
-              win.pointerGy = (win.screen ? win.screen.y : 0) + win.ny + m.y
+              win.trackPointer(m.x, m.y)
               win.dragTo(Math.round(win.nx + m.x - ox), Math.round(win.ny + m.y - oy))
             }
             onReleased: win.settle()
@@ -561,19 +590,18 @@ Item {
             win.nh = Math.max(120, Math.min(win.height - win.ny, Math.round(win.nh + m.y - oy)))
           }
 
-          Canvas {
-            anchors.fill: parent
-            onPaint: {
-              var ctx = getContext("2d")
-              ctx.reset()
-              ctx.strokeStyle = Qt.rgba(win.pen.r, win.pen.g, win.pen.b, 0.35)
-              ctx.lineWidth = 1
-              for (var o = 4; o <= 12; o += 4) {
-                ctx.beginPath()
-                ctx.moveTo(width - o, height - 2)
-                ctx.lineTo(width - 2, height - o)
-                ctx.stroke()
-              }
+          // Three rotated hairlines. A Canvas here would cost an offscreen
+          // paint device and a JS paint callback per note for the same marks.
+          Repeater {
+            model: [4, 8, 12]
+            Rectangle {
+              required property int modelData
+              width: modelData * 1.1
+              height: 1
+              color: Qt.rgba(win.pen.r, win.pen.g, win.pen.b, 0.35)
+              x: parent.width - 1 - width / 2 - modelData / 2
+              y: parent.height - 1 - modelData / 2
+              rotation: -45
             }
           }
         }

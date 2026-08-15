@@ -5,7 +5,7 @@
   "version": "0.2.0",
   "author": "Jonas Clausen",
   "license": "MIT",
-  "description": "Microsoft-style sticky notes pinned to the desktop.",
+  "description": "Markdown sticky notes pinned to the desktop.",
   "kinds": [
     "service",
     "bar-widget"
