@@ -386,12 +386,27 @@ Item {
       // ever *changing*, so onScreenChanged never fires.
       function pinScreen() {
         if (win.nscreen === "" && win.screen) win.nscreen = win.screen.name
-        // A note saved on a wider monitor, or budded off a note near the right
-        // edge, would otherwise restore completely outside the surface: not
-        // drawn, not clickable, and only recoverable by editing the JSON.
+      }
+
+      // A note saved on a wider monitor, or budded off one near the right
+      // edge, can restore completely outside the surface: not drawn, not
+      // clickable, recoverable only by editing the JSON. Pull those back.
+      //
+      // Guarded on width, and only for notes with nothing left on screen:
+      // before the surface is configured `width` is 0, and clamping against
+      // that collapses every note onto the origin.
+      function rescueOffscreen() {
+        if (win.width <= 0 || win.height <= 0) return
+        if (win.nx + win.nw > 0 && win.ny + win.nh > 0
+          && win.nx < win.width && win.ny < win.height) return
         win.nx = win.clampX(win.nx)
         win.ny = win.clampY(win.ny)
       }
+
+      // The surface reports its real size only once the compositor has
+      // configured it, which is after Component.onCompleted.
+      onWidthChanged: win.rescueOffscreen()
+      onHeightChanged: win.rescueOffscreen()
 
       Rectangle {
         id: card
