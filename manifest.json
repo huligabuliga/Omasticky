@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.huligabuliga.omasticky",
+  "name": "Omasticky",
+  "version": "0.2.0",
+  "author": "Jonas Clausen",
+  "license": "MIT",
+  "description": "Microsoft-style sticky notes pinned to the desktop.",
+  "kinds": [
+    "service",
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "Widget.qml"
+  },
+  "barWidget": {
+    "displayName": "Omasticky",
+    "description": "Add a desktop sticky note; right click to hide the board.",
+    "category": "Productivity",
+    "aliases": [
+      "omasticky",
+      "sticky-notes",
+      "notes"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
