@@ -44,6 +44,20 @@ function bounds(screens) {
   return b
 }
 
+// Nearest screen to the left (dir < 0) or right (dir > 0), or null at the end
+// of the layout.
+function adjacentScreen(screens, from, dir) {
+  if (!from) return null
+  var best = null
+  for (var i = 0; i < screens.length; i++) {
+    var s = screens[i]
+    if (s.name === from.name) continue
+    if (dir > 0 ? s.x <= from.x : s.x >= from.x) continue
+    if (!best || Math.abs(s.x - from.x) < Math.abs(best.x - from.x)) best = s
+  }
+  return best
+}
+
 // Re-express a note's position on `to`, keeping it where it visually sits and
 // pulling it fully onto the new screen.
 function relocate(lx, ly, w, h, from, to) {

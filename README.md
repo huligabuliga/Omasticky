@@ -29,7 +29,8 @@ in a `bar.layout` section of `~/.config/omarchy/shell.json`.
 | Edit | Click the note body |
 | Render | Click away, or `Esc` |
 | Tick a box | Click ☐ / ☑ |
-| Move | Drag the header — across monitors too |
+| Move | Drag the header |
+| Move to another monitor | `◀` / `▶` — shown only when there's a screen that side |
 | Resize | Drag the corner grip |
 | Colour | `●` cycles yellow → green → pink → purple → blue → gray → charcoal |
 | Delete | `✕` — twice within 3s if the note has text |
@@ -72,8 +73,9 @@ layerrule = blur, omasticky-note
 
 ## Known limits
 
-- Each note owns a full-desktop surface masked to the note — that's what keeps
-  dragging exact, but it costs ~8MB per note at 1080p. Fine for a handful.
+- Dragging a note *across* a monitor edge is unreliable: a layer surface
+  belongs to one output, so the card is clipped at the edge while it crosses
+  and only lands on release. Use the `◀` / `▶` arrows instead.
 - Where two notes overlap, the newer one takes the click.
 - Notes keep compositor keyboard focus after `Esc` until you click elsewhere.
 
