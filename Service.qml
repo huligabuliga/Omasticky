@@ -107,11 +107,16 @@ Item {
     root.dragImage = ""
     root.dragGrab = null
     if (!item || typeof item.grabToImage !== "function") return
+    // No target size: left alone the grab is taken at the card's real pixel
+    // size, scale included. Pinning it to the logical size renders the ghost
+    // at half resolution on a scale-2 output, so the half of the note that has
+    // crossed would sit next to the sharp half — visible at exactly the seam
+    // this is here to hide.
     item.grabToImage(function (result) {
       if (root.dragId !== String(id) || !result || !result.url) return
       root.dragGrab = result
       root.dragImage = result.url
-    }, Qt.size(Math.max(1, Math.ceil(w)), Math.max(1, Math.ceil(h))))
+    })
   }
 
   function endDrag() {
@@ -457,7 +462,15 @@ Item {
           property int stack: 0
           function raise() { win.stack = ++root.topStack }
 
-          Component.onDestruction: surface.dropCard(card)
+          // Releasing the pointer is what normally ends a drag, but the card can
+        // go first — plugging a monitor in rebuilds every card, mid-drag or
+        // not. Nothing else clears the drag, and the ghost is outside the
+        // input mask, so a frozen copy of the note would be left painted on
+        // every other screen with no way to click it away.
+        Component.onDestruction: {
+          if (root.dragId === win.modelData) root.endDrag()
+          surface.dropCard(card)
+        }
 
         readonly property var note: root.noteData(win.modelData)
         property int nx: 80
@@ -500,16 +513,18 @@ Item {
           root.endDrag()
           var from = surface.screen
           if (!from) return
-          var to = Model.screenAt(Quickshell.screens, win.pointerGx, win.pointerGy) || from
+          // The bar's strip is identical on every output, so measuring it here
+          // carries over to the screen we're moving to.
+          var insetW = from.width - win.width
+          var insetH = from.height - win.height
+          var to = Model.screenForDrop(Quickshell.screens, win.pointerGx, win.pointerGy, insetW, insetH) || from
           var placed = Model.relocate(win.nx, win.ny, win.nw, win.nh,
             { x: from.x, y: from.y },
             {
               x: to.x,
               y: to.y,
-              // The bar's strip is identical on every output, so measuring it
-              // here carries over to the screen we're moving to.
-              usableW: to.width - (from.width - win.width),
-              usableH: to.height - (from.height - win.height)
+              usableW: to.width - insetW,
+              usableH: to.height - insetH
             })
           // Position first, screen last. Handing the note over rebuilds it on
           // the other surface from what is stored *at that moment*, and tears
@@ -532,10 +547,11 @@ Item {
         function moveToScreen(to) {
           var from = surface.screen
           if (!from || !to) return
-          var maxX = Math.max(0, to.width - (from.width - win.width) - win.nw)
-          var maxY = Math.max(0, to.height - (from.height - win.height) - win.nh)
-          win.nx = Math.max(0, Math.min(win.nx, maxX))
-          win.ny = Math.max(0, Math.min(win.ny, maxY))
+          var placed = Model.clampOnto(win.nx, win.ny, win.nw, win.nh,
+            to.width - (from.width - win.width),
+            to.height - (from.height - win.height))
+          win.nx = placed.x
+          win.ny = placed.y
           win.nscreen = to.name
         }
         // Raw markdown. The note shows it rendered, and swaps to a plain-text

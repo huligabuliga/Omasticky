@@ -30,7 +30,7 @@ in a `bar.layout` section of `~/.config/omarchy/shell.json`.
 | Render | Click away, or `Esc` |
 | Tick a box | Click ☐ / ☑ |
 | Move | Drag the header — across monitors too |
-| Move to another monitor | `◀` / `▶` — shown only when there's a screen that side |
+| Move to another monitor | `◀` / `▶` — previous / next screen, left to right; hidden at the ends |
 | Resize | Drag the corner grip |
 | Colour | `●` cycles yellow → green → pink → purple → blue → gray → charcoal |
 | Delete | `✕` — twice within 3s if the note has text |

@@ -23,12 +23,45 @@ function renderMarkdown(src) {
 // The bar reserves the same strip on every output, so that inset cancels out
 // of a screen-to-screen conversion and only the origins matter.
 
-function screenAt(screens, gx, gy) {
+// How far (squared) a point is from the band a screen's notes can occupy —
+// its origin plus the *usable* size, since that is the space the coordinates
+// above live in. Zero when the point is on that screen.
+function screenDistance(s, gx, gy, insetW, insetH) {
+  var dx = Math.max(s.x - gx, 0, gx - (s.x + s.width - insetW))
+  var dy = Math.max(s.y - gy, 0, gy - (s.y + s.height - insetH))
+  return dx * dx + dy * dy
+}
+
+// Which screen a note dropped at (gx, gy) belongs to: the one under the
+// pointer, or the nearest if the pointer is not over any.
+//
+// Nearest, not null, because the bands do not cover the desktop. The bar's
+// strip is a gap between them, and a layout arranged by hand leaves more. A
+// drop into one of those used to mean "no screen", which sent the note back to
+// the monitor it came from — the drag looking like it simply refused to take.
+function screenForDrop(screens, gx, gy, insetW, insetH) {
+  // Containment first, and half-open, so the seam belongs to exactly one
+  // screen. Distance alone scores the pixel on a band's far edge as zero for
+  // both neighbours, and the tie goes to whichever the compositor happened to
+  // list first.
   for (var i = 0; i < screens.length; i++) {
     var s = screens[i]
-    if (gx >= s.x && gx < s.x + s.width && gy >= s.y && gy < s.y + s.height) return s
+    if (gx >= s.x && gx < s.x + s.width - insetW
+      && gy >= s.y && gy < s.y + s.height - insetH) return s
   }
-  return null
+  // Walked in layout order, not the order the compositor handed them over, so
+  // that a drop exactly between two screens always settles the same way.
+  var ordered = orderedScreens(screens)
+  var best = null
+  var bestDistance = Infinity
+  for (var j = 0; j < ordered.length; j++) {
+    var d = screenDistance(ordered[j], gx, gy, insetW, insetH)
+    if (d < bestDistance) {
+      bestDistance = d
+      best = ordered[j]
+    }
+  }
+  return best
 }
 
 function bounds(screens) {
@@ -44,7 +77,9 @@ function bounds(screens) {
   return b
 }
 
-// Reading order: left to right, then top to bottom. Quickshell hands the
+// Left to right, and only then top to bottom, so that on an L-shaped layout
+// `◀` and `▶` still step the way the glyphs promise: x decides, y is the
+// tie-break between screens stacked in the same column. Quickshell hands the
 // screens over in connector order, which says nothing about where they sit.
 function orderedScreens(screens) {
   return screens.slice().sort(function (a, b) { return (a.x - b.x) || (a.y - b.y) })
@@ -63,13 +98,20 @@ function adjacentScreen(screens, from, dir) {
   return null
 }
 
+// Pull a note fully onto a screen of this usable size, keeping it as close as
+// it can to where it was asked to go. What the `◀` / `▶` arrows do on their
+// own, and the second half of what a drop does.
+function clampOnto(x, y, w, h, usableW, usableH) {
+  return {
+    x: Math.max(0, Math.min(x, Math.max(0, usableW - w))),
+    y: Math.max(0, Math.min(y, Math.max(0, usableH - h)))
+  }
+}
+
 // Re-express a note's position on `to`, keeping it where it visually sits and
 // pulling it fully onto the new screen.
 function relocate(lx, ly, w, h, from, to) {
-  return {
-    x: Math.max(0, Math.min(lx + from.x - to.x, Math.max(0, to.usableW - w))),
-    y: Math.max(0, Math.min(ly + from.y - to.y, Math.max(0, to.usableH - h)))
-  }
+  return clampOnto(lx + from.x - to.x, ly + from.y - to.y, w, h, to.usableW, to.usableH)
 }
 
 function toggleTask(src, lineIndex) {
