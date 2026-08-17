@@ -29,7 +29,7 @@ in a `bar.layout` section of `~/.config/omarchy/shell.json`.
 | Edit | Click the note body |
 | Render | Click away, or `Esc` |
 | Tick a box | Click ☐ / ☑ |
-| Move | Drag the header |
+| Move | Drag the header — across monitors too |
 | Move to another monitor | `◀` / `▶` — shown only when there's a screen that side |
 | Resize | Drag the corner grip |
 | Colour | `●` cycles yellow → green → pink → purple → blue → gray → charcoal |
@@ -73,9 +73,9 @@ layerrule = blur, omasticky-note
 
 ## Known limits
 
-- Dragging a note *across* a monitor edge is unreliable: a layer surface
-  belongs to one output, so the card is clipped at the edge while it crosses
-  and only lands on release. Use the `◀` / `▶` arrows instead.
+- Notes assume the bar reserves the same strip on every monitor, which is
+  what Omarchy does. A per-monitor bar would put a note off by the difference
+  when it crosses.
 - Where two notes overlap, the newer one takes the click.
 - Notes keep compositor keyboard focus after `Esc` until you click elsewhere.
 

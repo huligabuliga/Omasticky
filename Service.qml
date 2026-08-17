@@ -4,6 +4,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.Commons
+import qs.Ui
 import "Model.js" as Model
 
 // Desktop sticky notes. One layer-shell surface per screen on the Bottom
@@ -66,6 +67,59 @@ Item {
   property int placement: 0
   property int topStack: 0
 
+  // Plugging or unplugging a monitor changes which notes are orphaned, and so
+  // which surface has to draw them, without touching a single note. The
+  // surviving surfaces keep the same `modelData`, so nothing else would make
+  // their model re-run and the orphans would stay invisible until a restart.
+  //
+  // The count, not the screens themselves: Qt adds and removes outputs one at
+  // a time, so even swapping one monitor for another moves it. Reading names
+  // instead means touching screen objects while they are being torn down.
+  readonly property int screenCount: Quickshell.screens.length
+  onScreenCountChanged: root.placement++
+
+  // ------------------------------------------------------------------ drag
+  // A layer surface is clipped to its own output, so a card dragged toward the
+  // seam is sliced off and gone well before it lands — which reads as "it
+  // won't go over there". Once a drag starts the card is grabbed to an image,
+  // and every *other* screen draws that image at the same layout position: the
+  // piece leaving one monitor and the piece arriving on the next meet exactly,
+  // and the note crosses in one continuous move.
+  //
+  // Exactly, because every surface sits the same distance inside its screen —
+  // the bar reserves the same strip on each — so `screen.x + local` is one
+  // coordinate space shared by all of them. Same assumption the position math
+  // in Model.js is built on.
+  property string dragId: ""
+  property url dragImage: ""
+  property int dragGx: 0
+  property int dragGy: 0
+  property int dragW: 0
+  property int dragH: 0
+  // The url is only valid while the grab result lives; dropping it on the
+  // floor leaves the ghost blank.
+  property var dragGrab: null
+
+  function beginDrag(id, item, w, h) {
+    root.dragId = String(id)
+    root.dragW = w
+    root.dragH = h
+    root.dragImage = ""
+    root.dragGrab = null
+    if (!item || typeof item.grabToImage !== "function") return
+    item.grabToImage(function (result) {
+      if (root.dragId !== String(id) || !result || !result.url) return
+      root.dragGrab = result
+      root.dragImage = result.url
+    }, Qt.size(Math.max(1, Math.ceil(w)), Math.max(1, Math.ceil(h))))
+  }
+
+  function endDrag() {
+    root.dragId = ""
+    root.dragImage = ""
+    root.dragGrab = null
+  }
+
   function screenExists(name) {
     if (!name) return false
     var list = Quickshell.screens
@@ -76,14 +130,18 @@ Item {
   // Which notes belong on this screen. Notes naming a screen that is not
   // plugged in fall to the same screen screenFor() falls back to, so
   // unplugging a monitor never strands a note nowhere.
-  function idsForScreen(scr) {
+  // `placement` and `ids` are passed in rather than read here: a binding only
+  // tracks what it reads itself, and a note handed to another screen changes
+  // neither the note list nor this screen — without the tick as an argument
+  // the model never re-runs and the note stays put until the next restart.
+  function idsForScreen(scr, placementTick, ids) {
     if (!scr) return []
-    var tick = root.placement
     var fallback = root.screenFor("")
     var isFallback = fallback && fallback.name === scr.name
+    var list = ids || root.noteIds
     var out = []
-    for (var i = 0; i < root.noteIds.length; i++) {
-      var note = root.noteData(root.noteIds[i])
+    for (var i = 0; i < list.length; i++) {
+      var note = root.noteData(list[i])
       if (!note) continue
       var name = String(note.screen || "")
       if (name === scr.name) out.push(note.id)
@@ -171,10 +229,17 @@ Item {
   function updateNote(id, patch) {
     var note = root.noteData(id)
     if (!note) return
+    var moved = false
     for (var key in patch) {
-      if (key === "screen" && String(note[key]) !== String(patch[key])) root.placement++
+      if (key === "screen" && String(note[key]) !== String(patch[key])) moved = true
       note[key] = patch[key]
     }
+    // Once the patch is in, never part-way through it. The tick re-runs every
+    // surface's model there and then, and a model that reads the note before
+    // the new name is written still sees the old screen: the card is rebuilt
+    // on the monitor it just left, holding the position worked out for the one
+    // it was dropped on. Which looks exactly like the note springing back.
+    if (moved) root.placement++
     saveTimer.restart()
   }
 
@@ -291,7 +356,7 @@ Item {
       id: surface
       required property var modelData
 
-      readonly property var noteIds: root.idsForScreen(surface.modelData)
+      readonly property var noteIds: root.idsForScreen(surface.modelData, root.placement, root.noteIds)
 
       // Cards register themselves so the input mask can follow them. Only
       // changes when a note is added, removed, or handed to another screen.
@@ -308,9 +373,18 @@ Item {
       }
 
       screen: modelData
-      visible: !root.hidden
+      visible: !root.hidden && !remapGuard.remapping
       color: "transparent"
       anchors { top: true; bottom: true; left: true; right: true }
+
+      // Hyprland leaves a mapped layer surface at its old global position when
+      // its monitor moves in the layout — undock, or rearrange with HyprMon,
+      // and the notes keep drawing at the old offset until the shell restarts.
+      // The same guard the bar and the wallpaper use.
+      ScreenMoveRemap {
+        id: remapGuard
+        window: surface
+      }
       // exclusiveZone 0 reserves nothing but still respects the bar's own
       // zone, so the surface starts below the bar instead of behind it.
       exclusionMode: ExclusionMode.Normal
@@ -349,6 +423,22 @@ Item {
       }
 
       mask: Region { regions: surface.maskRegions }
+
+      // The half of a crossing note that has left its own screen. Deliberately
+      // outside `cards`, so it adds nothing to the input mask: the drag that
+      // put it here holds a pointer grab on the other surface, and a second
+      // surface claiming the same clicks would break it. Skipped on the screen
+      // that owns the note, where the real card is already drawing it.
+      Image {
+        visible: root.dragId !== "" && surface.noteIds.indexOf(root.dragId) === -1
+        source: root.dragImage
+        cache: false
+        x: root.dragGx - (surface.screen ? surface.screen.x : 0)
+        y: root.dragGy - (surface.screen ? surface.screen.y : 0)
+        width: root.dragW
+        height: root.dragH
+        z: root.topStack + 1
+      }
 
       Repeater {
         model: surface.noteIds
@@ -400,7 +490,14 @@ Item {
           win.nx = Math.max(b.x1, Math.min(lx + sx, b.x2 - insetW - win.nw)) - sx
           win.ny = Math.max(b.y1, Math.min(ly + sy, b.y2 - insetH - win.nh)) - sy
         }
+        // Where the card now is in layout coordinates, so the screens it is
+        // sliding onto can draw the part this surface has clipped away.
+        function publishDrag() {
+          root.dragGx = (surface.screen ? surface.screen.x : 0) + win.nx
+          root.dragGy = (surface.screen ? surface.screen.y : 0) + win.ny
+        }
         function settle() {
+          root.endDrag()
           var from = surface.screen
           if (!from) return
           var to = Model.screenAt(Quickshell.screens, win.pointerGx, win.pointerGy) || from
@@ -414,29 +511,31 @@ Item {
               usableW: to.width - (from.width - win.width),
               usableH: to.height - (from.height - win.height)
             })
-          if (to.name !== from.name) win.nscreen = to.name
+          // Position first, screen last. Handing the note over rebuilds it on
+          // the other surface from what is stored *at that moment*, and tears
+          // this delegate down on the way — so a position written afterwards
+          // is written to a card that no longer exists, and the note arrives
+          // still holding the coordinates it was dragged to on the old screen.
           win.nx = placed.x
           win.ny = placed.y
+          if (to.name !== from.name) win.nscreen = to.name
         }
-        // A surface belongs to one output, so a dragged card is clipped at the
-        // screen edge while it crosses and only lands on release. That reads as
-        // "it won't go", and it strands a note that was dropped somewhere
-        // unreachable. The arrows move it outright, no pointer grab involved.
+        // Hand the note to the next screen along without a pointer grab, for
+        // when dragging it across is more trouble than it is worth — a note
+        // parked at the far edge of a wide monitor, say.
         readonly property var leftScreen: Model.adjacentScreen(Quickshell.screens, surface.screen, -1)
         readonly property var rightScreen: Model.adjacentScreen(Quickshell.screens, surface.screen, 1)
+        // Unlike a drag, which lands where you dropped it, an arrow keeps the
+        // note where it sits *on the screen* — same spot on the next monitor.
+        // Re-expressing the layout position instead would clamp every note to
+        // x=0 and pile them against the shared edge.
         function moveToScreen(to) {
           var from = surface.screen
           if (!from || !to) return
-          var placed = Model.relocate(win.nx, win.ny, win.nw, win.nh,
-            { x: from.x, y: from.y },
-            {
-              x: to.x,
-              y: to.y,
-              usableW: to.width - (from.width - win.width),
-              usableH: to.height - (from.height - win.height)
-            })
-          win.nx = placed.x
-          win.ny = placed.y
+          var maxX = Math.max(0, to.width - (from.width - win.width) - win.nw)
+          var maxY = Math.max(0, to.height - (from.height - win.height) - win.nh)
+          win.nx = Math.max(0, Math.min(win.nx, maxX))
+          win.ny = Math.max(0, Math.min(win.ny, maxY))
           win.nscreen = to.name
         }
         // Raw markdown. The note shows it rendered, and swaps to a plain-text
@@ -541,6 +640,11 @@ Item {
                   // measured against the new position.
                   win.trackPointer(m.x, m.y)
                   win.dragTo(Math.round(win.nx + m.x - ox), Math.round(win.ny + m.y - oy))
+                  // Here rather than on press: grabbing the card costs a
+                  // render to texture, and most presses on a header are a
+                  // click to raise the note, not a drag.
+                  if (root.dragId !== win.modelData) root.beginDrag(win.modelData, card, win.nw, win.nh)
+                  win.publishDrag()
                 }
                 onReleased: win.settle()
                 onCanceled: win.settle()
