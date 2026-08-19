@@ -2,7 +2,7 @@
 
 Markdown sticky notes pinned to the Omarchy desktop.
 
-![Omasticky notes on the desktop](docs/screenshot.png)
+![Omasticky notes on the desktop](preview.png)
 
 Each note is its own layer-shell window sitting *under* your normal windows —
 on the desktop, not in an app you have to launch.
@@ -17,6 +17,18 @@ omarchy-restart-shell
 That registers the service (the notes). For the bar icon, add the widget from
 the bar customization UI, or put `{ "id": "io.github.huligabuliga.omasticky" }`
 in a `bar.layout` section of `~/.config/omarchy/shell.json`.
+
+## Remove
+
+```bash
+omarchy plugin remove io.github.huligabuliga.omasticky
+omarchy-restart-shell
+```
+
+Notes live in `~/.local/state/omarchy/omasticky.json`; delete that file too if
+you don't want them back.
+
+No external dependencies beyond Omarchy's shell (Quickshell/Qt).
 
 ## Use
 

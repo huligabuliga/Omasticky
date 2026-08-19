@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.huligabuliga.omasticky",
   "name": "Omasticky",
-  "version": "0.2.0",
+  "version": "0.0.1",
   "author": "Jonas Clausen",
   "license": "MIT",
   "description": "Markdown sticky notes pinned to the desktop.",
