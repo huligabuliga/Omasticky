@@ -25,6 +25,14 @@ Item {
   // notes above normal windows instead of leaving them on the desktop.
   property bool alwaysOnTop: false
 
+  // A keyboard-interactive layer surface is handed the keyboard as soon as the
+  // pointer crosses it. With Hyprland's `input:follow_mouse = 2` it is not
+  // handed back when the pointer leaves, and clicking the window that already
+  // has keyboard focus does nothing, so a note under the pointer can swallow
+  // typing until another window is focused. `"focusOnHover": false` in the
+  // JSON keeps the notes out of the keyboard unless one is being edited.
+  property bool focusOnHover: true
+
   // Toggled from the bar widget; persisted so notes stay hidden across a
   // shell restart.
   property bool hidden: false
@@ -250,11 +258,11 @@ Item {
 
   function load(raw) {
     if (root.loaded) return
-    root.loaded = true
 
     var parsed = null
     try { parsed = JSON.parse(raw) } catch (e) { parsed = null }
     if (parsed && parsed.alwaysOnTop === true) root.alwaysOnTop = true
+    if (parsed && parsed.focusOnHover === false) root.focusOnHover = false
     if (parsed && parsed.hidden === true) root.hidden = true
 
     var fallbackScreen = root.screenFor("")
@@ -291,6 +299,9 @@ Item {
     }
     root.notes = map
     root.noteIds = ids
+    // Set last: the surfaces are created once this flips, and they have to
+    // see `focusOnHover` as it was read from the file, not as it was before.
+    root.loaded = true
     if (ids.length === 0) root.addNote(null)
   }
 
@@ -304,6 +315,7 @@ Item {
     storeFile.setText(JSON.stringify({
       version: 1,
       alwaysOnTop: root.alwaysOnTop,
+      focusOnHover: root.focusOnHover,
       hidden: root.hidden,
       notes: out
     }, null, 2) + "\n")
@@ -355,7 +367,11 @@ Item {
   // in and the note skitters. Holding it still makes `nx + mouse.x` an exact
   // pointer position, and only the card inside moves.
   Variants {
-    model: Quickshell.screens
+    // Waiting for the store means `focusOnHover` is known when the layer
+    // surfaces are created. Changing keyboardFocus on an already-mapped
+    // surface does not re-take keyboard focus, so this cannot be left to a
+    // binding that settles after the first map.
+    model: root.loaded ? Quickshell.screens : []
 
     PanelWindow {
       id: surface
@@ -371,10 +387,12 @@ Item {
         var next = surface.cards.slice()
         next.push(item)
         surface.cards = next
+        surface.refreshEditing()
       }
 
       function dropCard(item) {
         surface.cards = surface.cards.filter(function (c) { return c !== item })
+        surface.refreshEditing()
       }
 
       screen: modelData
@@ -397,11 +415,49 @@ Item {
 
       WlrLayershell.namespace: "omasticky-note"
       WlrLayershell.layer: root.alwaysOnTop ? WlrLayer.Top : WlrLayer.Bottom
-      // ponytail: focus stays claimable at all times. Escape drops the text
-      // cursor but the compositor keeps the surface focused until you click
-      // elsewhere; toggling keyboardFocus to release it needs a re-click to
-      // get back in, which is worse.
-      WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+
+      // With focusOnHover (the default) the surface is keyboard-interactive on
+      // demand at all times, so clicking into a note just works — at the cost
+      // of the compositor handing it the keyboard when the pointer crosses a
+      // note. With "focusOnHover": false the surface is created without
+      // keyboard interactivity and asks for the keyboard only while a note is
+      // being edited. A None -> OnDemand change alone does not focus an
+      // already-mapped layer surface, so the edit click pulses Exclusive to
+      // take the keyboard, then drops to OnDemand: Exclusive would block
+      // clicking into another window, OnDemand keeps the keyboard while
+      // typing.
+      property int keyboardMode: WlrKeyboardFocus.None
+      // Cards report their own editing changes; a binding over the `cards`
+      // array would not notice a property change inside an array element.
+      property int editingCount: 0
+      readonly property bool anyEditing: editingCount > 0
+      function refreshEditing() {
+        var count = 0
+        for (var i = 0; i < cards.length; i++)
+          if (cards[i].editing) count++
+        editingCount = count
+      }
+      WlrLayershell.keyboardFocus: root.focusOnHover ? WlrKeyboardFocus.OnDemand : surface.keyboardMode
+
+      onAnyEditingChanged: {
+        if (root.focusOnHover) return
+        if (anyEditing) {
+          keyboardMode = WlrKeyboardFocus.Exclusive
+          editFocus.restart()
+        } else {
+          editFocus.stop()
+          keyboardMode = WlrKeyboardFocus.None
+        }
+      }
+
+      Timer {
+        id: editFocus
+        // Long enough for Quickshell to commit Exclusive to the compositor,
+        // short enough that clicking another window still moves focus.
+        interval: 80
+        onTriggered: if (surface.anyEditing && !root.focusOnHover)
+          surface.keyboardMode = WlrKeyboardFocus.OnDemand
+      }
 
       // One mask rect per note, so a desktop-sized surface only swallows the
       // clicks that land on an actual note. Instantiator rather than Repeater
@@ -589,7 +645,11 @@ Item {
           win.source = note.text
           body.text = note.text
         }
-        onEditingChanged: if (editing) body.forceActiveFocus()
+        onEditingChanged: {
+          card.editing = editing
+          surface.refreshEditing()
+          if (editing) body.forceActiveFocus()
+        }
         onNxChanged: root.updateNote(win.modelData, { x: nx })
         onNyChanged: root.updateNote(win.modelData, { y: ny })
         onNwChanged: root.updateNote(win.modelData, { w: nw })
@@ -625,6 +685,12 @@ Item {
             radius: Style.cornerRadius
             border.width: 1
             border.color: win.dark ? Qt.lighter(win.paper, 1.6) : Qt.darker(win.paper, 1.25)
+
+            // `cards` holds this rectangle (the input mask needs its
+            // geometry), so the surface reads the note's editing state here.
+            // Set from `win.onEditingChanged`, not bound, so the recount sees
+            // the new value in the same turn.
+            property bool editing: false
 
             // ------------------------------------------------------- header
             Rectangle {
