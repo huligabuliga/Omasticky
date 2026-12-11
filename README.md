@@ -83,6 +83,14 @@ layerrule = ignorezero, omasticky-note
 layerrule = blur, omasticky-note
 ```
 
+Notes take keyboard focus on demand, so the compositor hands them the keyboard
+when the pointer crosses a note. With Hyprland's `input:follow_mouse = 2` the
+keyboard is not handed back when the pointer leaves, and clicking the window
+that already has keyboard focus does nothing, which can leave typing stuck on a
+note. Set `"focusOnHover": false` in `~/.local/state/omarchy/omasticky.json`
+(and restart the shell) to keep the notes out of the keyboard unless one is
+being edited.
+
 ## Known limits
 
 - Notes assume the bar reserves the same strip on every monitor, which is
