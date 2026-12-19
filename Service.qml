@@ -378,18 +378,12 @@ Item {
       }
 
       screen: modelData
-      visible: !root.hidden && !remapGuard.remapping
+      // Omarchy 4.6 removed ScreenMoveRemap: Hyprland 0.57 now moves a mapped
+      // layer surface with its monitor, so the old unmap/remap guard is gone.
+      visible: !root.hidden
       color: "transparent"
       anchors { top: true; bottom: true; left: true; right: true }
 
-      // Hyprland leaves a mapped layer surface at its old global position when
-      // its monitor moves in the layout — undock, or rearrange with HyprMon,
-      // and the notes keep drawing at the old offset until the shell restarts.
-      // The same guard the bar and the wallpaper use.
-      ScreenMoveRemap {
-        id: remapGuard
-        window: surface
-      }
       // exclusiveZone 0 reserves nothing but still respects the bar's own
       // zone, so the surface starts below the bar instead of behind it.
       exclusionMode: ExclusionMode.Normal
